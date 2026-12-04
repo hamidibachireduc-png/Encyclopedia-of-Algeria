@@ -3,6 +3,7 @@ import {ArrowLeft, ChevronLeft, ChevronRight, Compass, MapPin} from 'lucide-reac
 import {ARCHIVE_ITEMS} from '../data/archiveData';
 import {HISTORICAL_BOOKS} from '../data/booksData';
 import {HISTORICAL_ERAS} from '../data/historicalEras';
+import {MEDIA_ASSETS} from '../data/mediaAssets';
 import {EraId} from '../types/history';
 import {AlgerianZelligeBackdrop} from './AlgerianZelligeBackdrop';
 import {HeritageImage} from './HeritageImage';
@@ -28,7 +29,7 @@ const CULTURAL_LANDMARKS: CulturalLandmarkSlide[] = [
     eraLabel: 'من نوميديا إلى بايلك الشرق',
     caption:
       'سيرتا وقسنطينة — حاضرة الجسور المعلقة والصخر العتيق، متصلة العمران عبر كل الحقب الجزائرية.',
-    imageUrl: '/src/assets/images/hero_algeria_cirta_archival_1796421181286.jpg',
+    imageUrl: MEDIA_ASSETS.heroCirta,
     eraId: 'numidia',
     markerId: 'cirta-numidia',
   },
@@ -39,7 +40,7 @@ const CULTURAL_LANDMARKS: CulturalLandmarkSlide[] = [
     eraLabel: 'إيالة الجزائر (القرن 16–18 م)',
     caption:
       'فناء قصر تاريخي في قصبة الجزائر — أنموذج العمارة المدنية والأقواس والزليج الجزائري الأصيل.',
-    imageUrl: '/src/assets/images/era_casbah_algiers_ottoman_1796421182825.jpg',
+    imageUrl: MEDIA_ASSETS.casbah,
     eraId: 'ottoman-regency',
     markerId: 'algiers-casbah',
   },
@@ -50,7 +51,7 @@ const CULTURAL_LANDMARKS: CulturalLandmarkSlide[] = [
     eraLabel: 'الدولة الزيانية (القرن 14 م)',
     caption:
       'المشهد العمراني في تلمسان — التقاء الفن المغاربي والأندلسي في حاضرة بني عبد الواد.',
-    imageUrl: '/src/assets/images/era_tlemcen_mansourah_arch_1796421183355.jpg',
+    imageUrl: MEDIA_ASSETS.tlemcen,
     eraId: 'islamic-states',
     markerId: 'tlemcen-zayyanid',
   },
@@ -61,7 +62,7 @@ const CULTURAL_LANDMARKS: CulturalLandmarkSlide[] = [
     eraLabel: 'نوميديا القديمة (القرن 3 ق.م)',
     caption:
       'أقدم ضريح ملكي أمازيغي محفوظ في شمال إفريقيا، يجسّد العمارة النوميدية المتقنة.',
-    imageUrl: '/src/assets/images/era_numidia_medracen_1796421182228.jpg',
+    imageUrl: MEDIA_ASSETS.medracen,
     eraId: 'numidia',
     markerId: 'medracen-monument',
   },
@@ -72,9 +73,20 @@ const CULTURAL_LANDMARKS: CulturalLandmarkSlide[] = [
     eraLabel: 'ما قبل التاريخ والعصور القديمة',
     caption:
       'أقواس الحجر الرملي والنقوش الصخرية المصنفة تراثاً عالمياً في قلب الصحراء الجزائرية.',
-    imageUrl: '/src/assets/images/era_tassili_sahara_heritage_1796421181257.jpg',
+    imageUrl: MEDIA_ASSETS.tassili,
     eraId: 'numidia',
     markerId: 'tassili-prehistory',
+  },
+  {
+    id: 'aures',
+    title: 'جبال الأوراس — مهد ثورة التحرير',
+    location: 'باتنة — الأوراس',
+    eraLabel: 'ثورة التحرير الكبرى (1954–1962 م)',
+    caption:
+      'المرتفعات الصخرية والغابية للأوراس حيث انطلقت الرصاصة الأولى لثورة الفاتح من نوفمبر.',
+    imageUrl: MEDIA_ASSETS.aures,
+    eraId: 'liberation-revolution',
+    markerId: 'batna-aures-nov1',
   },
 ];
 
@@ -222,7 +234,7 @@ export function HeroSection({
 
             {/* Landmark Thumbnail Selector Strip */}
             <div className="mt-4 border-t border-[#006233]/20 pt-3">
-              <div className="grid grid-cols-5 gap-2">
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
                 {CULTURAL_LANDMARKS.map((landmark, idx) => {
                   const isActive = idx === activeSlideIdx;
                   return (

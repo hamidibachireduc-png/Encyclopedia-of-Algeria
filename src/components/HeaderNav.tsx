@@ -17,7 +17,12 @@ export function HeaderNav({onStartLearning}: HeaderNavProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <header className="sticky top-0 z-40 border-b-2 border-[#006233] bg-white/95 backdrop-blur-sm">
+    <header className="sticky top-0 z-40 border-t-[3px] border-t-[#D21034] border-b-2 border-b-[#006233] bg-white/95 backdrop-blur-sm">
+      <div className="border-b border-[#006233]/20 bg-[#006233] text-white">
+        <div className="mx-auto flex max-w-[1320px] items-center justify-center px-5 py-1.5 text-center text-xs font-semibold lg:px-8">
+          <span>من تصميم الاستاذ حميدي البشير · نوفمبر 2026</span>
+        </div>
+      </div>
       <div className="mx-auto flex max-w-[1320px] items-center justify-between gap-8 px-5 py-3.5 lg:px-8">
         {/* Zone 1: Single text element wordmark */}
         <a

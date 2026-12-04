@@ -1,4 +1,5 @@
 import {ArchiveItem} from '../types/history';
+import {MEDIA_ASSETS} from './mediaAssets';
 
 export const ARCHIVE_ITEMS: ArchiveItem[] = [
   {
@@ -15,7 +16,7 @@ export const ARCHIVE_ITEMS: ArchiveItem[] = [
       'أقدم ضريح ملكي أمازيغي محفوظ في شمال إفريقيا، يجمع بين القبة المخروطية المدرجة والرواق المزيّن بستين عموداً دورياً.',
     excerpt:
       'تشير الحفريات والدراسات الهندسية إلى أن إيمدغاسن سبق الضريح الموريطاني (قبر الرومية) بنحو قرنين، ويمثل تتويجاً لتقنية البناء الحجري الضخم عند الملوك النوميديين.',
-    imageUrl: '/src/assets/images/era_numidia_medracen_1796421182228.jpg',
+    imageUrl: MEDIA_ASSETS.medracen,
     linkedMarkerId: 'medracen-monument',
   },
   {
@@ -48,7 +49,7 @@ export const ARCHIVE_ITEMS: ArchiveItem[] = [
       'أكبر متحف مفتوح للفن الصخري في العالم، يوثّق حقب الصحراء الخضراء وتدجين الأبقار وعربات الخيل الليبية القديمة.',
     excerpt:
       'تتيح الطبقات التصويرية في جبارين وسيفار قراءة التحول المناخي والبيئي في الصحراء الجزائرية وتواصلها الثقافي مع الشمال.',
-    imageUrl: '/src/assets/images/era_tassili_sahara_heritage_1796421181257.jpg',
+    imageUrl: MEDIA_ASSETS.tassili,
     linkedMarkerId: 'tassili-prehistory',
   },
   {
@@ -65,7 +66,7 @@ export const ARCHIVE_ITEMS: ArchiveItem[] = [
       'منارة وباب أثري فريد يوثّق الصمود الزياني خلال الحصار المريني الطويل لمدينة تلمسان المحروسة.',
     excerpt:
       'تتميّز البوابة المنقوشة بالحجر المنحوت بعمق معماري يجمع بين التقاليد الأندلسية والتقنية الزيانية المحلية في الزخرفة الهندسية.',
-    imageUrl: '/src/assets/images/era_tlemcen_mansourah_arch_1796421183355.jpg',
+    imageUrl: MEDIA_ASSETS.tlemcen,
     linkedMarkerId: 'tlemcen-zayyanid',
   },
   {
@@ -98,7 +99,7 @@ export const ARCHIVE_ITEMS: ArchiveItem[] = [
       'نسيج عمراني متوسطي فريد يضم قصر الداي (دار السلطان) وقصر مصطفى باشا ودار عزيزة والجامع الجديد.',
     excerpt:
       'صُمّمت أزقة القصبة المنحدرة لكي تتكيّف مع المناخ البحري وتؤمن الدفاع الحضري، مع أفنية داخلية مفتوحة على السماء ومزدانة بالزليج.',
-    imageUrl: '/src/assets/images/era_casbah_algiers_ottoman_1796421182825.jpg',
+    imageUrl: MEDIA_ASSETS.casbah,
     linkedMarkerId: 'algiers-casbah',
   },
   {
@@ -147,7 +148,7 @@ export const ARCHIVE_ITEMS: ArchiveItem[] = [
       'شهادة مباشرة لآخر بايات قسنطينة حول معركة الدفاع عن المدينة سنة 1836–1837 وحرب الاستنزاف في جبال الأوراس.',
     excerpt:
       '«عزمت على الدفاع عن قسنطينة حتى آخر طلقة، وشاركت النساء والعلماء والأهالي في حماية الأسوار ودحر الجيش الغازي عند منعرج المنصورة».',
-    imageUrl: '/src/assets/images/hero_algeria_cirta_archival_1796421181286.jpg',
+    imageUrl: MEDIA_ASSETS.heroCirta,
     linkedMarkerId: 'constantine-siege',
   },
   {

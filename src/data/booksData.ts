@@ -32,7 +32,7 @@ export const HISTORICAL_BOOKS: HistoricalBook[] = [
     keyTopics: ['نوميديا وماسينيسا', 'الفتح الإسلامي', 'الدول المغاربية المستقلة', 'قيام إيالة الجزائر'],
     documentedExcerpt:
       '«إن أمة لها في التاريخ القديم دول كبرى وفي العصر الإسلامي حواضر علم وجهاد، حريّ بأبنائها أن يقرؤوا تاريخهم بأقلامهم وبنور الحقيقة لا بأهواء الخصوم».',
-    defaultPdfPath: '/books/01-tarikh-aljazair-almili.pdf',
+    defaultPdfPath: './books/01-tarikh-aljazair-almili.pdf',
   },
   {
     id: 'book-02',
@@ -49,7 +49,7 @@ export const HISTORICAL_BOOKS: HistoricalBook[] = [
     keyTopics: ['التعليم والأوقاف في الإيالة', 'العلماء والرحلات', 'الصحافة الوطنية', 'جمعية العلماء'],
     documentedExcerpt:
       '«لم تكن الجزائر خلال العهد العثماني ولا في عهد المقاومة معزولة عن الفكر، بل احتضنت مئات المدارس والربط والمكتبات الوقفية التي حفظت اللسان والذاكرة».',
-    defaultPdfPath: '/books/02-tarikh-aljazair-althaqafi-saadallah.pdf',
+    defaultPdfPath: './books/02-tarikh-aljazair-althaqafi-saadallah.pdf',
   },
   {
     id: 'book-03',
@@ -66,7 +66,7 @@ export const HISTORICAL_BOOKS: HistoricalBook[] = [
     keyTopics: ['تيهرت الرستمية', 'بجاية الحمادية', 'تلمسان الزيانية', 'مقاومة 1830'],
     documentedExcerpt:
       '«كانت بجاية وتلمسان وقسنطينة وتيهرت قواعد حضارية متكاملة يتبادل فيها العلماء الإجازات العلمية من الأندلس إلى المشرق».',
-    defaultPdfPath: '/books/03-tarikh-aljazair-alaam-jilali.pdf',
+    defaultPdfPath: './books/03-tarikh-aljazair-alaam-jilali.pdf',
   },
   {
     id: 'book-04',
@@ -83,7 +83,7 @@ export const HISTORICAL_BOOKS: HistoricalBook[] = [
     keyTopics: ['الأسطول الجزائري', 'المعاهدات الدولية', 'العملة والتمثيل القنصلي', 'سيادة البحر المتوسط'],
     documentedExcerpt:
       '«إن عشرات المعاهدات المبرمة في ديوان القصبة مع دول أوروبا والولايات المتحدة دليل قانوني قاطع على اكتمال أركان الدولة الجزائرية قبل سنة 1830».',
-    defaultPdfPath: '/books/04-shakhsiyat-aljazair-dawliya.pdf',
+    defaultPdfPath: './books/04-shakhsiyat-aljazair-dawliya.pdf',
   },
   {
     id: 'book-05',
@@ -100,7 +100,7 @@ export const HISTORICAL_BOOKS: HistoricalBook[] = [
     keyTopics: ['بيعة معسكر 1832', 'عاصمة تاقدمت', 'معاهدة التافنة 1837', 'القانون الإنساني للأسرى'],
     documentedExcerpt:
       '«ولما استقر الأمر للأمير في تاقدمت أقام دار السكّ ومصانع السلاح، ورتّب الخلفاء على الأقاليم بالعدل والنظام».',
-    defaultPdfPath: '/books/05-tuhfat-alzaer-emir-abdelkader.pdf',
+    defaultPdfPath: './books/05-tuhfat-alzaer-emir-abdelkader.pdf',
   },
   {
     id: 'book-06',
@@ -117,7 +117,7 @@ export const HISTORICAL_BOOKS: HistoricalBook[] = [
     keyTopics: ['تحرير البينيون', 'معركة الجزائر 1541', 'تحرير بجاية', 'فتح وهران 1792'],
     documentedExcerpt:
       '«ظلّت الجزائر طوال ثلاثمائة عام خط الدفاع الأول عن الحوض الغربي للمتوسط حتى استرد الباي محمد الكبير وهران والمرسى الكبير سنة 1792».',
-    defaultPdfPath: '/books/06-harb-300-sana-madani.pdf',
+    defaultPdfPath: './books/06-harb-300-sana-madani.pdf',
   },
   {
     id: 'book-07',
@@ -134,7 +134,7 @@ export const HISTORICAL_BOOKS: HistoricalBook[] = [
     keyTopics: ['انتفاضة الزعاطشة 1849', 'مقاومة جرجرة 1857', 'ثورة المقراني والحداد 1871', 'مقاومة الجنوب والهقار'],
     documentedExcerpt:
       '«توزعت شعلات المقاومة على كل جبال الجزائر وواحاتها دون انقطاع، لتصنع الذاكرة النضالية التي ورثها جيل الفاتح من نوفمبر».',
-    defaultPdfPath: '/books/07-thawrat-aljazair-bouaziz.pdf',
+    defaultPdfPath: './books/07-thawrat-aljazair-bouaziz.pdf',
   },
   {
     id: 'book-08',
@@ -151,7 +151,7 @@ export const HISTORICAL_BOOKS: HistoricalBook[] = [
     keyTopics: ['نجم شمال إفريقيا', 'جمعية العلماء', 'مجازر 8 ماي 1945', 'المنظمة الخاصة 1947'],
     documentedExcerpt:
       '«شكّلت أحداث الثامن من ماي 1945 القطيعة النهائية مع أوهام الإصلاح الاستعماري وأطلقت المسار الحتمي نحو الكفاح المسلح».',
-    defaultPdfPath: '/books/08-alharaka-alwataniya-kaddache.pdf',
+    defaultPdfPath: './books/08-alharaka-alwataniya-kaddache.pdf',
   },
   {
     id: 'book-09',
@@ -168,7 +168,7 @@ export const HISTORICAL_BOOKS: HistoricalBook[] = [
     keyTopics: ['نخبة الشباب الجزائري', 'الأمير خالد', 'الصحافة الإصلاحية', 'بيان الشعب الجزائري 1943'],
     documentedExcerpt:
       '«تبلور الوعي الوطني من تفاعل الأصالة الثقافية مع التنظيم الحزبي الحديث حتى نضجت شروط الثورة الشاملة».',
-    defaultPdfPath: '/books/09-alharaka-alwataniya-saadallah.pdf',
+    defaultPdfPath: './books/09-alharaka-alwataniya-saadallah.pdf',
   },
   {
     id: 'book-10',
@@ -185,6 +185,6 @@ export const HISTORICAL_BOOKS: HistoricalBook[] = [
     keyTopics: ['بيان أول نوفمبر 1954', 'مؤتمر الصومام 1956', 'الولايات الست التاريخية', 'مفاوضات إيفيان 1962'],
     documentedExcerpt:
       '«وحّدت هيكلة الصومام جيش التحرير الوطني في ست ولايات متكاملة أفشلت مشاريع التقسيم وفصل الصحراء حتى استرجاع السيادة الكاملة».',
-    defaultPdfPath: '/books/10-dirasat-thawrat-altahrir-saidouni.pdf',
+    defaultPdfPath: './books/10-dirasat-thawrat-altahrir-saidouni.pdf',
   },
 ];
