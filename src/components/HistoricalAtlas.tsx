@@ -1,9 +1,22 @@
-import {useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {
+  APILoadingStatus,
+  APIProvider,
+  AdvancedMarker,
+  InfoWindow,
+  Map as GoogleMap,
+  Polygon,
+  Polyline,
+  useAdvancedMarkerRef,
+  useApiLoadingStatus,
+  useMap,
+} from '@vis.gl/react-google-maps';
 import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
   Compass,
+  Crosshair,
   Layers,
   MapPin,
   Maximize2,
@@ -11,24 +24,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import {
-  ALGERIA_BORDER_POLYGON,
-  ALGERIA_RIVERS,
-  GRAND_ERG_OCCIDENTAL_POLYGON,
-  GRAND_ERG_ORIENTAL_POLYGON,
-  HIGH_PLATEAUS_POLYGON,
-  HOGGAR_MASSIF_POLYGON,
-  MAP_BOUNDS,
-  MOUNTAIN_RIDGES,
-  NEIGHBOR_BORDERS,
-  NEIGHBOR_LABELS,
-  PHYSICAL_REGIONS,
-  SURROUNDING_CONTINENT_POLYGON,
-  TASSILI_MASSIF_POLYGON,
-  TELL_BELT_POLYGON,
-  pointsToSvgPath,
-  projectGeo,
-} from '../data/algeriaGeography';
+import {ALGERIA_BORDER_POLYGON} from '../data/algeriaGeography';
 import {HISTORICAL_ERAS} from '../data/historicalEras';
 import {EraId, HistoricalEra, MapMarker, MarkerKind} from '../types/history';
 import {HeritageImage} from './HeritageImage';
@@ -41,6 +37,15 @@ interface HistoricalAtlasProps {
   onSelectMarker: (markerId: string) => void;
   onOpenLessonForEra: (eraId: EraId) => void;
 }
+
+type GoogleMapStyleType = 'hybrid' | 'terrain' | 'roadmap' | 'satellite';
+
+const MAP_STYLE_OPTIONS: {id: GoogleMapStyleType; label: string}[] = [
+  {id: 'hybrid', label: 'هجين (فضائي + طرق)'},
+  {id: 'terrain', label: 'تضاريس'},
+  {id: 'roadmap', label: 'خريطة طرق'},
+  {id: 'satellite', label: 'قمر صناعي'},
+];
 
 const MARKER_KIND_LABELS: Record<MarkerKind, string> = {
   capital: 'عاصمة / مقر حكم',
@@ -58,8 +63,361 @@ const MARKER_KIND_COLORS: Record<MarkerKind, string> = {
   congress: '#161A18',
 };
 
-const LAT_GRATICULES = [20, 25, 30, 35];
-const LNG_GRATICULES = [-5, 0, 5, 10];
+const ALGERIA_FULL_CENTER = {lat: 28.4, lng: 2.6};
+const ALGERIA_FULL_ZOOM = 5;
+const ALGERIA_NORTH_CENTER = {lat: 35.45, lng: 3.1};
+const ALGERIA_NORTH_ZOOM = 7;
+
+const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '';
+
+function parseRgbaToHexAndOpacity(colorStr: string): {hex: string; opacity: number} {
+  const rgbaMatch = colorStr.match(
+    /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)/i
+  );
+  if (rgbaMatch) {
+    const r = Number(rgbaMatch[1]).toString(16).padStart(2, '0');
+    const g = Number(rgbaMatch[2]).toString(16).padStart(2, '0');
+    const b = Number(rgbaMatch[3]).toString(16).padStart(2, '0');
+    const alpha = rgbaMatch[4] !== undefined ? Number(rgbaMatch[4]) : 0.25;
+    return {hex: `#${r}${g}${b}`, opacity: Number.isFinite(alpha) ? alpha : 0.25};
+  }
+  if (colorStr.startsWith('#') && (colorStr.length === 7 || colorStr.length === 4)) {
+    return {hex: colorStr, opacity: 0.28};
+  }
+  return {hex: '#006233', opacity: 0.24};
+}
+
+interface HistoricalSiteMarkerProps {
+  marker: MapMarker;
+  isSelected: boolean;
+  isInfoOpen: boolean;
+  onSelect: (markerId: string) => void;
+  onCloseInfo: () => void;
+}
+
+function HistoricalSiteMarker({
+  marker,
+  isSelected,
+  isInfoOpen,
+  onSelect,
+  onCloseInfo,
+}: HistoricalSiteMarkerProps) {
+  const [markerRef, markerInstance] = useAdvancedMarkerRef();
+  const color = MARKER_KIND_COLORS[marker.kind];
+
+  return (
+    <>
+      <AdvancedMarker
+        ref={markerRef}
+        position={{lat: marker.lat, lng: marker.lng}}
+        onClick={() => onSelect(marker.id)}
+        title={`${marker.name} — ${marker.year}`}
+        zIndex={isSelected ? 50 : 10}
+      >
+        <div
+          dir="rtl"
+          className={`flex items-center gap-1.5 px-2 py-1 shadow-md transition-transform duration-150 cursor-pointer select-none ${
+            isSelected
+              ? 'scale-110 border-2 border-white text-white ring-2 ring-[#D21034]'
+              : 'border border-[#161A18]/25 bg-white/95 text-[#161A18] hover:scale-105'
+          }`}
+          style={{
+            backgroundColor: isSelected ? color : undefined,
+          }}
+        >
+          <span
+            className={`inline-block h-2.5 w-2.5 shrink-0 ${
+              marker.kind === 'battle'
+                ? 'rotate-45'
+                : marker.kind === 'city'
+                ? 'rounded-full'
+                : ''
+            }`}
+            style={{
+              backgroundColor: isSelected ? '#FFFFFF' : color,
+            }}
+            aria-hidden="true"
+          />
+          <span className="text-[11px] font-bold whitespace-nowrap leading-none">
+            {marker.name}
+          </span>
+        </div>
+      </AdvancedMarker>
+
+      {isSelected && isInfoOpen && markerInstance && (
+        <InfoWindow
+          anchor={markerInstance}
+          maxWidth={260}
+          onCloseClick={onCloseInfo}
+        >
+          <div dir="rtl" className="p-1 text-right font-sans">
+            <div className="text-[11px] font-semibold text-[#D21034]">
+              {MARKER_KIND_LABELS[marker.kind]} · {marker.year}
+            </div>
+            <h4 className="mt-0.5 text-sm font-bold text-[#006233]">
+              {marker.name}
+            </h4>
+            {marker.historicalName && (
+              <p className="text-[11px] text-[#555C57]">{marker.historicalName}</p>
+            )}
+            <p className="mt-1.5 text-xs leading-relaxed text-[#292E2B]">
+              {marker.summary}
+            </p>
+          </div>
+        </InfoWindow>
+      )}
+    </>
+  );
+}
+
+interface MapCameraSyncProps {
+  focusNorth: boolean;
+  zoomCommandSeq: number;
+  zoomDelta: number;
+  resetSeq: number;
+  panTargetLat: number;
+  panTargetLng: number;
+  panSeq: number;
+}
+
+function MapCameraSync({
+  focusNorth,
+  zoomCommandSeq,
+  zoomDelta,
+  resetSeq,
+  panTargetLat,
+  panTargetLng,
+  panSeq,
+}: MapCameraSyncProps) {
+  const map = useMap();
+  const isInitialNorthRef = useRef(true);
+  const lastResetSeqRef = useRef(resetSeq);
+  const lastZoomSeqRef = useRef(zoomCommandSeq);
+  const lastPanSeqRef = useRef(panSeq);
+
+  useEffect(() => {
+    if (!map) return;
+    if (isInitialNorthRef.current) {
+      isInitialNorthRef.current = false;
+      return;
+    }
+    if (focusNorth) {
+      map.panTo(ALGERIA_NORTH_CENTER);
+      map.setZoom(ALGERIA_NORTH_ZOOM);
+    } else {
+      map.panTo(ALGERIA_FULL_CENTER);
+      map.setZoom(ALGERIA_FULL_ZOOM);
+    }
+  }, [map, focusNorth]);
+
+  useEffect(() => {
+    if (!map) return;
+    if (zoomCommandSeq === lastZoomSeqRef.current) return;
+    lastZoomSeqRef.current = zoomCommandSeq;
+    const currentZoom = map.getZoom() ?? ALGERIA_FULL_ZOOM;
+    const nextZoom = Math.max(4, Math.min(16, currentZoom + zoomDelta));
+    map.setZoom(nextZoom);
+  }, [map, zoomCommandSeq, zoomDelta]);
+
+  useEffect(() => {
+    if (!map) return;
+    if (resetSeq === lastResetSeqRef.current) return;
+    lastResetSeqRef.current = resetSeq;
+    map.panTo(ALGERIA_FULL_CENTER);
+    map.setZoom(ALGERIA_FULL_ZOOM);
+  }, [map, resetSeq]);
+
+  useEffect(() => {
+    if (!map) return;
+    if (panSeq === lastPanSeqRef.current) return;
+    lastPanSeqRef.current = panSeq;
+    map.panTo({lat: panTargetLat, lng: panTargetLng});
+    const currentZoom = map.getZoom() ?? ALGERIA_FULL_ZOOM;
+    if (currentZoom < 7) {
+      map.setZoom(7);
+    }
+  }, [map, panSeq, panTargetLat, panTargetLng]);
+
+  return null;
+}
+
+interface AtlasGoogleMapStageProps {
+  activeEra: HistoricalEra;
+  activeMarker: MapMarker;
+  mapTypeId: GoogleMapStyleType;
+  showTerritories: boolean;
+  showRoutes: boolean;
+  showAlgeriaBorder: boolean;
+  highlightedTerritoryId: string | null;
+  focusNorth: boolean;
+  zoomCommandSeq: number;
+  zoomDelta: number;
+  resetSeq: number;
+  panSeq: number;
+  infoWindowOpen: boolean;
+  onHighlightTerritory: (id: string | null) => void;
+  onSelectMarkerFromMap: (markerId: string) => void;
+  onCloseInfoWindow: () => void;
+}
+
+function AtlasGoogleMapStage({
+  activeEra,
+  activeMarker,
+  mapTypeId,
+  showTerritories,
+  showRoutes,
+  showAlgeriaBorder,
+  highlightedTerritoryId,
+  focusNorth,
+  zoomCommandSeq,
+  zoomDelta,
+  resetSeq,
+  panSeq,
+  infoWindowOpen,
+  onHighlightTerritory,
+  onSelectMarkerFromMap,
+  onCloseInfoWindow,
+}: AtlasGoogleMapStageProps) {
+  const apiStatus = useApiLoadingStatus();
+
+  const algeriaClosedLoop = useMemo(
+    () => [...ALGERIA_BORDER_POLYGON, ALGERIA_BORDER_POLYGON[0]],
+    []
+  );
+
+  const isFailed =
+    apiStatus === APILoadingStatus.FAILED || apiStatus === APILoadingStatus.AUTH_FAILURE;
+  const isLoading =
+    apiStatus === APILoadingStatus.LOADING || apiStatus === APILoadingStatus.NOT_LOADED;
+
+  if (isFailed) {
+    return (
+      <div className="flex h-[480px] w-full flex-col items-center justify-center gap-3 bg-[#F5FAF7] p-6 text-center sm:h-[560px] lg:h-[620px]">
+        <Compass className="h-8 w-8 text-[#D21034]" />
+        <p className="text-sm font-bold text-[#006233]">
+          تعذر تحميل خرائط جوجل في الوقت الحالي
+        </p>
+        <p className="max-w-md text-xs leading-relaxed text-[#555C57]">
+          يرجى التحقق من اتصال الإنترنت أو صلاحية مفتاح خرائط جوجل (Google Maps API Key) ثم
+          إعادة المحاولة.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative h-[480px] w-full bg-[#DCEAF0] sm:h-[560px] lg:h-[620px]">
+      {isLoading && (
+        <div className="pointer-events-none absolute top-3 right-3 z-20 border border-[#006233]/30 bg-white/95 px-3 py-1.5 text-xs font-medium text-[#006233] shadow-sm">
+          جاري تحميل خريطة جوجل التفاعلية...
+        </div>
+      )}
+
+      <GoogleMap
+        mapId="DEMO_MAP_ID"
+        defaultCenter={ALGERIA_FULL_CENTER}
+        defaultZoom={ALGERIA_FULL_ZOOM}
+        mapTypeId={mapTypeId}
+        gestureHandling="greedy"
+        mapTypeControl={false}
+        streetViewControl={true}
+        fullscreenControl={true}
+        zoomControl={false}
+        scaleControl={true}
+        internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
+        style={{width: '100%', height: '100%'}}
+      >
+        <MapCameraSync
+          focusNorth={focusNorth}
+          zoomCommandSeq={zoomCommandSeq}
+          zoomDelta={zoomDelta}
+          resetSeq={resetSeq}
+          panTargetLat={activeMarker.lat}
+          panTargetLng={activeMarker.lng}
+          panSeq={panSeq}
+        />
+
+        {showAlgeriaBorder && (
+          <Polyline
+            path={algeriaClosedLoop}
+            strokeColor="#006233"
+            strokeOpacity={0.85}
+            strokeWeight={2.2}
+            geodesic={true}
+          />
+        )}
+
+        {showTerritories &&
+          activeEra.territories.map((territory) => {
+            const isHighlighted = highlightedTerritoryId === territory.id;
+            const {hex, opacity} = parseRgbaToHexAndOpacity(territory.fillColor);
+            const resolvedFillOpacity = highlightedTerritoryId
+              ? isHighlighted
+                ? Math.min(0.5, opacity + 0.22)
+                : 0.1
+              : Math.min(0.38, opacity + 0.12);
+
+            return (
+              <Polygon
+                key={`${activeEra.id}-${territory.id}`}
+                paths={territory.points}
+                strokeColor={territory.strokeColor}
+                strokeOpacity={isHighlighted ? 1 : 0.88}
+                strokeWeight={isHighlighted ? 3.2 : 2}
+                fillColor={hex}
+                fillOpacity={resolvedFillOpacity}
+                geodesic={true}
+                onMouseOver={() => onHighlightTerritory(territory.id)}
+                onMouseOut={() => onHighlightTerritory(null)}
+                onClick={() =>
+                  onHighlightTerritory(isHighlighted ? null : territory.id)
+                }
+              />
+            );
+          })}
+
+        {showRoutes &&
+          activeEra.routes.map((route) => (
+            <Polyline
+              key={`${activeEra.id}-${route.id}`}
+              path={route.points}
+              strokeColor={route.color}
+              strokeOpacity={route.dashed ? 0 : 0.92}
+              strokeWeight={route.dashed ? 2.5 : 3.2}
+              geodesic={true}
+              icons={
+                route.dashed
+                  ? [
+                      {
+                        icon: {
+                          path: 'M 0,-1 0,1',
+                          strokeOpacity: 0.95,
+                          strokeColor: route.color,
+                          scale: 3,
+                        },
+                        offset: '0',
+                        repeat: '14px',
+                      },
+                    ]
+                  : undefined
+              }
+            />
+          ))}
+
+        {activeEra.markers.map((marker) => (
+          <HistoricalSiteMarker
+            key={`${activeEra.id}-${marker.id}`}
+            marker={marker}
+            isSelected={activeMarker.id === marker.id}
+            isInfoOpen={infoWindowOpen}
+            onSelect={onSelectMarkerFromMap}
+            onCloseInfo={onCloseInfoWindow}
+          />
+        ))}
+      </GoogleMap>
+    </div>
+  );
+}
 
 export function HistoricalAtlas({
   activeEraId,
@@ -69,13 +427,18 @@ export function HistoricalAtlas({
   onSelectMarker,
   onOpenLessonForEra,
 }: HistoricalAtlasProps) {
+  const [mapTypeId, setMapTypeId] = useState<GoogleMapStyleType>('hybrid');
   const [showTerritories, setShowTerritories] = useState(true);
   const [showRoutes, setShowRoutes] = useState(true);
-  const [showRelief, setShowRelief] = useState(true);
-  const [showGrid, setShowGrid] = useState(true);
+  const [showAlgeriaBorder, setShowAlgeriaBorder] = useState(true);
   const [focusNorth, setFocusNorth] = useState(false);
-  const [zoomLevel, setZoomLevel] = useState(1);
   const [highlightedTerritoryId, setHighlightedTerritoryId] = useState<string | null>(null);
+  const [infoWindowOpen, setInfoWindowOpen] = useState(false);
+
+  const [zoomCommandSeq, setZoomCommandSeq] = useState(0);
+  const [zoomDelta, setZoomDelta] = useState(0);
+  const [resetSeq, setResetSeq] = useState(0);
+  const [panSeq, setPanSeq] = useState(0);
 
   const activeEraIndex = HISTORICAL_ERAS.findIndex((e) => e.id === activeEraId);
   const activeEra: HistoricalEra =
@@ -86,77 +449,48 @@ export function HistoricalAtlas({
     return found ?? activeEra.markers[0];
   }, [activeEra, selectedMarkerId]);
 
-  const algeriaPath = useMemo(() => pointsToSvgPath(ALGERIA_BORDER_POLYGON, true), []);
-  const continentPath = useMemo(
-    () => pointsToSvgPath(SURROUNDING_CONTINENT_POLYGON, true),
-    []
-  );
-  const neighborBorderPaths = useMemo(
-    () => NEIGHBOR_BORDERS.map((border) => pointsToSvgPath(border, false)),
-    []
-  );
-  const tellBeltPath = useMemo(() => pointsToSvgPath(TELL_BELT_POLYGON, true), []);
-  const highPlateausPath = useMemo(
-    () => pointsToSvgPath(HIGH_PLATEAUS_POLYGON, true),
-    []
-  );
-  const ergOccidentalPath = useMemo(
-    () => pointsToSvgPath(GRAND_ERG_OCCIDENTAL_POLYGON, true),
-    []
-  );
-  const ergOrientalPath = useMemo(
-    () => pointsToSvgPath(GRAND_ERG_ORIENTAL_POLYGON, true),
-    []
-  );
-  const hoggarPath = useMemo(() => pointsToSvgPath(HOGGAR_MASSIF_POLYGON, true), []);
-  const tassiliPath = useMemo(() => pointsToSvgPath(TASSILI_MASSIF_POLYGON, true), []);
-  const riverPaths = useMemo(
-    () =>
-      ALGERIA_RIVERS.map((river) => ({
-        ...river,
-        d: pointsToSvgPath(river.points, false),
-        midPoint: projectGeo(
-          river.points[Math.floor(river.points.length / 2)].lat,
-          river.points[Math.floor(river.points.length / 2)].lng
-        ),
-      })),
-    []
-  );
-  const ridgePaths = useMemo(
-    () => MOUNTAIN_RIDGES.map((ridge) => pointsToSvgPath(ridge, false)),
-    []
-  );
-
-  // Dynamic SVG viewBox supports clean zoom and North-focus framing without layout shift
-  const computedViewBox = useMemo(() => {
-    if (focusNorth) {
-      // Focus on Northern Algeria & High Plateaus (lat 32.5 - 38.0)
-      const baseW = 540 / zoomLevel;
-      const baseH = 290 / zoomLevel;
-      const cx = 425;
-      const cy = 155;
-      return `${cx - baseW / 2} ${cy - baseH / 2} ${baseW} ${baseH}`;
-    }
-    const baseW = MAP_BOUNDS.width / zoomLevel;
-    const baseH = MAP_BOUNDS.height / zoomLevel;
-    const cx = MAP_BOUNDS.width / 2;
-    const cy = MAP_BOUNDS.height / 2 - 10;
-    return `${cx - baseW / 2} ${cy - baseH / 2} ${baseW} ${baseH}`;
-  }, [focusNorth, zoomLevel]);
-
   const handleStepEra = (delta: number) => {
     const nextIdx =
       (activeEraIndex + delta + HISTORICAL_ERAS.length) % HISTORICAL_ERAS.length;
     onSelectEra(HISTORICAL_ERAS[nextIdx].id);
     setHighlightedTerritoryId(null);
+    setInfoWindowOpen(false);
   };
 
-  const handleZoomIn = () => setZoomLevel((z) => Math.min(1.9, Number((z + 0.25).toFixed(2))));
-  const handleZoomOut = () => setZoomLevel((z) => Math.max(1, Number((z - 0.25).toFixed(2))));
+  const handleZoomIn = () => {
+    setZoomDelta(1);
+    setZoomCommandSeq((s) => s + 1);
+  };
+
+  const handleZoomOut = () => {
+    setZoomDelta(-1);
+    setZoomCommandSeq((s) => s + 1);
+  };
+
   const handleResetView = () => {
-    setZoomLevel(1);
     setFocusNorth(false);
     setHighlightedTerritoryId(null);
+    setInfoWindowOpen(false);
+    setResetSeq((s) => s + 1);
+  };
+
+  const handleSelectMarkerFromMap = useCallback(
+    (markerId: string) => {
+      onSelectMarker(markerId);
+      setInfoWindowOpen(true);
+    },
+    [onSelectMarker]
+  );
+
+  const handleSelectMarkerChip = (markerId: string) => {
+    onSelectMarker(markerId);
+    setInfoWindowOpen(true);
+    setPanSeq((s) => s + 1);
+  };
+
+  const handleFocusActiveMarker = () => {
+    setInfoWindowOpen(true);
+    setPanSeq((s) => s + 1);
   };
 
   return (
@@ -166,9 +500,9 @@ export function HistoricalAtlas({
         <div className="flex flex-col gap-4 border-b-2 border-[#006233] pb-6 md:flex-row md:items-end md:justify-between">
           <div>
             <p className="text-xs font-semibold text-[#D21034]">
-              الأطلس الجغرافي التاريخي
+              الأطلس الجغرافي التاريخي التفاعلي
               <span className="mx-2 text-[#006233]" aria-hidden="true">·</span>
-              خرائط بإحداثيات موثّقة
+              خرائط قمر صناعي وتضاريس حقيقية
             </p>
             <h2 className="mt-2 font-display text-3xl font-bold text-[#006233] text-balance sm:text-4xl">
               استكشف تحولات الخريطة الجزائرية عبر الست حقب
@@ -212,6 +546,7 @@ export function HistoricalAtlas({
                 onClick={() => {
                   onSelectEra(era.id);
                   setHighlightedTerritoryId(null);
+                  setInfoWindowOpen(false);
                 }}
                 className={`flex flex-col items-start border-2 p-3 text-right transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006233] ${
                   isActive
@@ -236,14 +571,80 @@ export function HistoricalAtlas({
 
         {/* Two-Zone Sandbox: Map Stage (63%) + Dossier Deck (37%) */}
         <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
-          {/* Interactive Map Canvas */}
+          {/* Interactive Google Maps Canvas */}
           <div className="lg:col-span-7 xl:col-span-8 flex flex-col border-2 border-[#006233] border-t-4 border-t-[#D21034] bg-[#F8FAF8]">
-            {/* Map Controls Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#006233]/25 bg-[#F5FAF7] px-4 py-3">
-              <div className="flex flex-wrap items-center gap-2">
+            {/* Map Controls & Style Toolbar */}
+            <div className="flex flex-col gap-3 border-b border-[#006233]/25 bg-[#F5FAF7] px-4 py-3">
+              {/* Row 1: Google Maps Base Type Selector + Zoom/Focus Controls */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-semibold text-[#006233] ml-1">
+                    نمط الخريطة:
+                  </span>
+                  {MAP_STYLE_OPTIONS.map((styleOpt) => {
+                    const active = mapTypeId === styleOpt.id;
+                    return (
+                      <button
+                        key={styleOpt.id}
+                        type="button"
+                        onClick={() => setMapTypeId(styleOpt.id)}
+                        className={`border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                          active
+                            ? 'border-[#006233] bg-[#006233] text-white'
+                            : 'border-[#006233]/25 bg-white text-[#161A18] hover:border-[#006233]'
+                        }`}
+                      >
+                        {styleOpt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setFocusNorth((v) => !v)}
+                    className={`inline-flex items-center gap-1 border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      focusNorth
+                        ? 'border-[#D21034] bg-[#D21034] text-white'
+                        : 'border-[#006233]/35 bg-white text-[#006233] hover:border-[#006233]'
+                    }`}
+                  >
+                    <Maximize2 className="h-3.5 w-3.5" />
+                    <span>{focusNorth ? 'كامل الجزائر' : 'تكبير الشمال'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleZoomIn}
+                    aria-label="تكبير الخريطة"
+                    className="inline-flex h-8 w-8 items-center justify-center border border-[#006233]/30 bg-white text-[#006233] hover:border-[#006233] cursor-pointer"
+                  >
+                    <ZoomIn className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleZoomOut}
+                    aria-label="تصغير الخريطة"
+                    className="inline-flex h-8 w-8 items-center justify-center border border-[#006233]/30 bg-white text-[#006233] hover:border-[#006233] cursor-pointer"
+                  >
+                    <ZoomOut className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResetView}
+                    aria-label="إعادة ضبط العرض"
+                    className="inline-flex h-8 w-8 items-center justify-center border border-[#006233]/30 bg-white text-[#006233] hover:border-[#006233] cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Row 2: Historical Layers Toggles */}
+              <div className="flex flex-wrap items-center gap-2 border-t border-[#006233]/15 pt-2.5">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#006233] ml-1">
                   <Layers className="h-3.5 w-3.5 text-[#D21034]" />
-                  <span>الطبقات:</span>
+                  <span>الطبقات التاريخية:</span>
                 </span>
                 <button
                   type="button"
@@ -254,7 +655,7 @@ export function HistoricalAtlas({
                       : 'border-[#DFDFD7] bg-transparent text-[#555C57]'
                   }`}
                 >
-                  النطاقات التاريخية
+                  النطاقات الإقليمية
                 </button>
                 <button
                   type="button"
@@ -269,612 +670,84 @@ export function HistoricalAtlas({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowRelief((v) => !v)}
+                  onClick={() => setShowAlgeriaBorder((v) => !v)}
                   className={`border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                    showRelief
+                    showAlgeriaBorder
                       ? 'border-[#006233] bg-white text-[#006233]'
                       : 'border-[#DFDFD7] bg-transparent text-[#555C57]'
                   }`}
                 >
-                  التضاريس والأودية
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowGrid((v) => !v)}
-                  className={`border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                    showGrid
-                      ? 'border-[#006233] bg-white text-[#006233]'
-                      : 'border-[#DFDFD7] bg-transparent text-[#555C57]'
-                  }`}
-                >
-                  الشبكة
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setFocusNorth((v) => !v)}
-                  className={`inline-flex items-center gap-1 border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                    focusNorth
-                      ? 'border-[#006233] bg-[#006233] text-white'
-                      : 'border-[#006233]/35 bg-white text-[#006233] hover:border-[#006233]'
-                  }`}
-                >
-                  <Maximize2 className="h-3.5 w-3.5" />
-                  <span>{focusNorth ? 'كامل التراب' : 'تكبير الشمال'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleZoomIn}
-                  aria-label="تكبير الخريطة"
-                  className="inline-flex h-8 w-8 items-center justify-center border border-[#006233]/30 bg-white text-[#006233] hover:border-[#006233] cursor-pointer"
-                >
-                  <ZoomIn className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleZoomOut}
-                  aria-label="تصغير الخريطة"
-                  className="inline-flex h-8 w-8 items-center justify-center border border-[#006233]/30 bg-white text-[#006233] hover:border-[#006233] cursor-pointer"
-                >
-                  <ZoomOut className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetView}
-                  aria-label="إعادة ضبط العرض"
-                  className="inline-flex h-8 w-8 items-center justify-center border border-[#006233]/30 bg-white text-[#006233] hover:border-[#006233] cursor-pointer"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
+                  الحدود الجزائرية الحالية
                 </button>
               </div>
             </div>
 
-            {/* SVG Cartographic Viewport */}
-            <div className="relative overflow-hidden bg-[#B5D6E6]">
-              <svg
-                viewBox={computedViewBox}
-                className="h-[460px] w-full sm:h-[560px] lg:h-[620px]"
-                role="img"
-                aria-label={`خريطة تاريخية تفاعلية لحقبة ${activeEra.title}`}
+            {/* Real Google Maps Viewport */}
+            {GOOGLE_MAPS_API_KEY ? (
+              <APIProvider
+                apiKey={GOOGLE_MAPS_API_KEY}
+                libraries={['marker']}
+                language="ar"
+                region="DZ"
               >
-                <defs>
-                  {/* Mediterranean Sea Bathymetric Gradient */}
-                  <linearGradient id="mediterranean-sea-grad" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <stop offset="0%" stopColor="#7EB2CD" />
-                    <stop offset="16%" stopColor="#A5CDE0" />
-                    <stop offset="32%" stopColor="#CBE3EE" />
-                    <stop offset="100%" stopColor="#DCEAF0" />
-                  </linearGradient>
-
-                  {/* Algeria Saharan Physical Elevation Gradient */}
-                  <linearGradient id="sahara-sand-grad" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <stop offset="0%" stopColor="#E6E7D4" />
-                    <stop offset="28%" stopColor="#EFE5C6" />
-                    <stop offset="68%" stopColor="#F2DFB4" />
-                    <stop offset="100%" stopColor="#E6CC99" />
-                  </linearGradient>
-
-                  {/* Wind-Swept Sand Dune Texture for Grand Erg Basins */}
-                  <pattern
-                    id="erg-dunes-pattern"
-                    width="18"
-                    height="12"
-                    patternUnits="userSpaceOnUse"
-                  >
-                    <rect width="18" height="12" fill="#ECD39E" />
-                    <path
-                      d="M0 6 Q 4.5 2.5, 9 6 T 18 6"
-                      fill="none"
-                      stroke="#CCA96A"
-                      strokeWidth="0.9"
-                      strokeOpacity="0.65"
-                    />
-                    <path
-                      d="M-4 11 Q 0.5 7.5, 5 11 T 14 11"
-                      fill="none"
-                      stroke="#D7B77D"
-                      strokeWidth="0.7"
-                      strokeOpacity="0.55"
-                    />
-                  </pattern>
-
-                  {/* Rocky Massif Relief Hatch for Hoggar & Tassili */}
-                  <pattern
-                    id="massif-rock-pattern"
-                    width="14"
-                    height="14"
-                    patternUnits="userSpaceOnUse"
-                  >
-                    <rect width="14" height="14" fill="#CEAE82" />
-                    <path
-                      d="M2 12 L7 4 L12 12"
-                      fill="none"
-                      stroke="#9F7B4E"
-                      strokeWidth="0.85"
-                      strokeOpacity="0.55"
-                    />
-                  </pattern>
-
-                  {/* Subtle Continental Grain */}
-                  <pattern
-                    id="continent-hatch"
-                    width="16"
-                    height="16"
-                    patternUnits="userSpaceOnUse"
-                  >
-                    <rect width="16" height="16" fill="#E6E4D8" />
-                    <circle cx="4" cy="4" r="0.6" fill="#C9C6B8" />
-                    <circle cx="12" cy="12" r="0.6" fill="#C9C6B8" />
-                  </pattern>
-
-                  {/* National Border Clipping Mask */}
-                  <clipPath id="algeria-land-clip">
-                    <path d={algeriaPath} />
-                  </clipPath>
-
-                  {/* Subtle Relief Drop Shadow */}
-                  <filter id="algeria-shadow" x="-8%" y="-8%" width="116%" height="116%">
-                    <feDropShadow
-                      dx="0"
-                      dy="2"
-                      stdDeviation="3"
-                      floodColor="#1B3A4B"
-                      floodOpacity="0.22"
-                    />
-                  </filter>
-                </defs>
-
-                {/* Mediterranean & Atlantic Ocean Backdrop */}
-                <rect
-                  x="-140"
-                  y="-140"
-                  width={MAP_BOUNDS.width + 280}
-                  height={MAP_BOUNDS.height + 280}
-                  fill="url(#mediterranean-sea-grad)"
+                <AtlasGoogleMapStage
+                  activeEra={activeEra}
+                  activeMarker={activeMarker}
+                  mapTypeId={mapTypeId}
+                  showTerritories={showTerritories}
+                  showRoutes={showRoutes}
+                  showAlgeriaBorder={showAlgeriaBorder}
+                  highlightedTerritoryId={highlightedTerritoryId}
+                  focusNorth={focusNorth}
+                  zoomCommandSeq={zoomCommandSeq}
+                  zoomDelta={zoomDelta}
+                  resetSeq={resetSeq}
+                  panSeq={panSeq}
+                  infoWindowOpen={infoWindowOpen}
+                  onHighlightTerritory={setHighlightedTerritoryId}
+                  onSelectMarkerFromMap={handleSelectMarkerFromMap}
+                  onCloseInfoWindow={() => setInfoWindowOpen(false)}
                 />
+              </APIProvider>
+            ) : (
+              <div className="flex h-[480px] w-full flex-col items-center justify-center gap-3 bg-[#F5FAF7] p-6 text-center sm:h-[560px] lg:h-[620px]">
+                <Compass className="h-8 w-8 text-[#D21034]" />
+                <p className="text-sm font-bold text-[#006233]">
+                  مفتاح خرائط جوجل غير مهيأ في هذه البيئة
+                </p>
+                <p className="max-w-md text-xs leading-relaxed text-[#555C57]">
+                  لإظهار الخريطة الواقعية على الاستضافة الخارجية، يرجى تعيين المتغير{' '}
+                  <span className="font-mono" dir="ltr">
+                    VITE_GOOGLE_MAPS_API_KEY
+                  </span>{' '}
+                  في إعدادات النشر.
+                </p>
+              </div>
+            )}
 
-                {/* Surrounding North African Continental Landmass */}
-                <path
-                  d={continentPath}
-                  fill="url(#continent-hatch)"
-                  stroke="#5C8FA8"
-                  strokeWidth={focusNorth ? '1.1' : '1.5'}
-                />
-
-                {/* Neighboring Country Political Borders */}
-                <g stroke="#B0AEA0" strokeWidth="1" strokeDasharray="4 4" fill="none">
-                  {neighborBorderPaths.map((d, i) => (
-                    <path key={`nb-${i}`} d={d} />
-                  ))}
-                </g>
-
-                {/* Neighboring Country Labels */}
-                <g pointerEvents="none">
-                  {NEIGHBOR_LABELS.map((nb) => {
-                    const {x, y} = projectGeo(nb.lat, nb.lng);
-                    return (
-                      <text
-                        key={nb.name}
-                        x={x}
-                        y={y}
-                        textAnchor="middle"
-                        fill="#787B71"
-                        fillOpacity="0.72"
-                        fontSize={focusNorth ? '7' : '10'}
-                        fontWeight="600"
-                      >
-                        {nb.name}
-                      </text>
-                    );
-                  })}
-                </g>
-
-                {/* Mediterranean Sea Label */}
-                <text
-                  x={projectGeo(37.65, 3.2).x}
-                  y={projectGeo(37.65, 3.2).y}
-                  textAnchor="middle"
-                  fill="#154463"
-                  fillOpacity="0.78"
-                  fontSize={focusNorth ? '8.5' : '12'}
-                  fontWeight="700"
-                  letterSpacing="0.08em"
-                >
-                  البحر الأبيض المتوسط
-                </text>
-
-                {/* Base Algeria Territory Silhouette */}
-                <path
-                  d={algeriaPath}
-                  fill="url(#sahara-sand-grad)"
-                  filter="url(#algeria-shadow)"
-                />
-
-                {/* Realistic Clipped Topographic Biomes, Mountain Ridges & Wadis */}
-                <g clipPath="url(#algeria-land-clip)">
-                  {/* Tell Mediterranean Fertile Belt */}
-                  <path d={tellBeltPath} fill="#CADCBE" fillOpacity="0.82" />
-                  {/* High Plateaus Steppe */}
-                  <path d={highPlateausPath} fill="#E4DEC0" fillOpacity="0.68" />
-
-                  {showRelief && (
-                    <>
-                      {/* Grand Erg Occidental & Oriental Sand Dune Seas */}
-                      <path
-                        d={ergOccidentalPath}
-                        fill="url(#erg-dunes-pattern)"
-                        fillOpacity="0.88"
-                        stroke="#CFAF72"
-                        strokeWidth="0.7"
-                        strokeOpacity="0.55"
-                      />
-                      <path
-                        d={ergOrientalPath}
-                        fill="url(#erg-dunes-pattern)"
-                        fillOpacity="0.88"
-                        stroke="#CFAF72"
-                        strokeWidth="0.7"
-                        strokeOpacity="0.55"
-                      />
-
-                      {/* Tassili & Hoggar Mountain Massifs */}
-                      <path
-                        d={tassiliPath}
-                        fill="url(#massif-rock-pattern)"
-                        fillOpacity="0.85"
-                        stroke="#A47F52"
-                        strokeWidth="0.9"
-                        strokeOpacity="0.6"
-                      />
-                      <path
-                        d={hoggarPath}
-                        fill="url(#massif-rock-pattern)"
-                        fillOpacity="0.9"
-                        stroke="#936B3F"
-                        strokeWidth="1"
-                        strokeOpacity="0.65"
-                      />
-
-                      {/* Tell Atlas & Saharan Atlas Mountain Ridges */}
-                      {ridgePaths.map((d, idx) => (
-                        <g key={`ridge-${idx}`} fill="none" strokeLinecap="round">
-                          <path
-                            d={d}
-                            stroke="#8E7553"
-                            strokeOpacity="0.24"
-                            strokeWidth={focusNorth ? '7' : '9'}
-                          />
-                          <path
-                            d={d}
-                            stroke="#7E6443"
-                            strokeOpacity="0.55"
-                            strokeWidth={focusNorth ? '1.3' : '1.8'}
-                            strokeDasharray="6 3"
-                          />
-                        </g>
-                      ))}
-                    </>
-                  )}
-
-                  {/* Major Algerian Rivers & Wadis */}
-                  {riverPaths.map((river) => (
-                    <g key={river.id}>
-                      <path
-                        d={river.d}
-                        fill="none"
-                        stroke="#FFFFFF"
-                        strokeOpacity="0.45"
-                        strokeWidth={focusNorth ? '2.4' : '2.8'}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                      <path
-                        d={river.d}
-                        fill="none"
-                        stroke="#3B82A6"
-                        strokeOpacity="0.85"
-                        strokeWidth={focusNorth ? '1.2' : '1.5'}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                      {focusNorth && (
-                        <text
-                          x={river.midPoint.x}
-                          y={river.midPoint.y - 4}
-                          textAnchor="middle"
-                          fill="#1F5978"
-                          fontSize="5.8"
-                          fontWeight="600"
-                          stroke="#F4F8FA"
-                          strokeWidth="1.8"
-                          paintOrder="stroke"
-                          pointerEvents="none"
-                        >
-                          {river.name}
-                        </text>
-                      )}
-                    </g>
-                  ))}
-                </g>
-
-                {/* Crisp Sovereign Border Stroke over Terrain */}
-                <path
-                  d={algeriaPath}
-                  fill="none"
-                  stroke="#365947"
-                  strokeWidth={focusNorth ? '1.25' : '1.7'}
-                  strokeLinejoin="round"
-                />
-
-                {/* Coordinate Graticule */}
-                {showGrid && (
-                  <g stroke="#1B3A4B" strokeOpacity="0.11" strokeWidth="0.7">
-                    {LAT_GRATICULES.map((lat) => {
-                      const p1 = projectGeo(lat, MAP_BOUNDS.minLng);
-                      const p2 = projectGeo(lat, MAP_BOUNDS.maxLng);
-                      return (
-                        <g key={`lat-${lat}`}>
-                          <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} strokeDasharray="3 4" />
-                          <text
-                            x={p1.x + 8}
-                            y={p1.y - 4}
-                            fill="#3A4741"
-                            fillOpacity="0.75"
-                            fontSize={focusNorth ? '6' : '8.5'}
-                            stroke="none"
-                            fontFamily="IBM Plex Mono, monospace"
-                          >
-                            {lat}°N
-                          </text>
-                        </g>
-                      );
-                    })}
-                    {LNG_GRATICULES.map((lng) => {
-                      const p1 = projectGeo(MAP_BOUNDS.maxLat, lng);
-                      const p2 = projectGeo(MAP_BOUNDS.minLat, lng);
-                      return (
-                        <g key={`lng-${lng}`}>
-                          <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} strokeDasharray="3 4" />
-                          <text
-                            x={p1.x + 4}
-                            y={p2.y - 8}
-                            fill="#3A4741"
-                            fillOpacity="0.75"
-                            fontSize={focusNorth ? '6' : '8.5'}
-                            stroke="none"
-                            fontFamily="IBM Plex Mono, monospace"
-                          >
-                            {lng === 0 ? '0°' : lng > 0 ? `${lng}°E` : `${Math.abs(lng)}°W`}
-                          </text>
-                        </g>
-                      );
-                    })}
-                  </g>
-                )}
-
-                {/* Era Historical Territory Polygons */}
-                {showTerritories &&
-                  activeEra.territories.map((territory) => {
-                    const isHighlighted = highlightedTerritoryId === territory.id;
-                    return (
-                      <path
-                        key={territory.id}
-                        d={pointsToSvgPath(territory.points, true)}
-                        fill={territory.fillColor}
-                        fillOpacity={
-                          highlightedTerritoryId ? (isHighlighted ? 0.98 : 0.28) : 0.85
-                        }
-                        stroke={territory.strokeColor}
-                        strokeWidth={isHighlighted ? (focusNorth ? 2.2 : 2.8) : focusNorth ? 1.2 : 1.7}
-                        onMouseEnter={() => setHighlightedTerritoryId(territory.id)}
-                        onMouseLeave={() => setHighlightedTerritoryId(null)}
-                        className="transition-opacity duration-200 cursor-pointer"
-                      />
-                    );
-                  })}
-
-                {/* Physical Geography Labels */}
-                {showRelief &&
-                  PHYSICAL_REGIONS.map((region) => {
-                    const {x, y} = projectGeo(region.lat, region.lng);
-                    return (
-                      <text
-                        key={region.id}
-                        x={x}
-                        y={y}
-                        textAnchor="middle"
-                        fill="#4F4432"
-                        fillOpacity="0.82"
-                        stroke="#FAF7EE"
-                        strokeOpacity="0.75"
-                        strokeWidth="2.4"
-                        paintOrder="stroke"
-                        fontSize={focusNorth ? '6.5' : '9'}
-                        fontWeight="600"
-                        fontStyle="italic"
-                        pointerEvents="none"
-                      >
-                        {region.name}
-                      </text>
-                    );
-                  })}
-
-                {/* Historical Routes & Axes */}
-                {showRoutes &&
-                  activeEra.routes.map((route) => (
-                    <path
-                      key={route.id}
-                      d={pointsToSvgPath(route.points, false)}
-                      fill="none"
-                      stroke={route.color}
-                      strokeWidth={focusNorth ? '1.7' : '2.3'}
-                      strokeDasharray={route.dashed ? '5 4' : undefined}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  ))}
-
-                {/* Interactive Historical Markers */}
-                {activeEra.markers.map((marker) => {
-                  const {x, y} = projectGeo(marker.lat, marker.lng);
-                  const isSelected = activeMarker.id === marker.id;
-                  const color = MARKER_KIND_COLORS[marker.kind];
-                  const scale = focusNorth ? 0.68 : 1;
-
-                  return (
-                    <g
-                      key={marker.id}
-                      transform={`translate(${x}, ${y}) scale(${scale})`}
-                      onClick={() => onSelectMarker(marker.id)}
-                      className="cursor-pointer group"
-                      role="button"
-                      tabIndex={0}
-                      aria-label={`${marker.name} — ${marker.year}`}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          onSelectMarker(marker.id);
-                        }
-                      }}
-                    >
-                      {/* Selection halo */}
-                      {isSelected && (
-                        <circle
-                          r="15"
-                          fill={color}
-                          fillOpacity="0.16"
-                          stroke={color}
-                          strokeWidth="1.2"
-                        />
-                      )}
-
-                      {/* Distinct symbol geometry by marker type */}
-                      {marker.kind === 'capital' && (
-                        <g>
-                          <rect
-                            x="-6.5"
-                            y="-6.5"
-                            width="13"
-                            height="13"
-                            fill="#FFFFFF"
-                            stroke={color}
-                            strokeWidth="2.2"
-                          />
-                          <rect x="-2.5" y="-2.5" width="5" height="5" fill={color} />
-                        </g>
-                      )}
-
-                      {marker.kind === 'battle' && (
-                        <polygon
-                          points="0,-8 7,0 0,8 -7,0"
-                          fill={isSelected ? color : '#FFFFFF'}
-                          stroke={color}
-                          strokeWidth="2.2"
-                        />
-                      )}
-
-                      {marker.kind === 'congress' && (
-                        <polygon
-                          points="-4,-7 4,-7 8,0 4,7 -4,7 -8,0"
-                          fill={isSelected ? color : '#FFFFFF'}
-                          stroke={color}
-                          strokeWidth="2"
-                        />
-                      )}
-
-                      {marker.kind === 'monument' && (
-                        <g>
-                          <polygon
-                            points="0,-8 7,5 -7,5"
-                            fill={isSelected ? color : '#FFFFFF'}
-                            stroke={color}
-                            strokeWidth="2"
-                          />
-                        </g>
-                      )}
-
-                      {marker.kind === 'city' && (
-                        <circle
-                          r="6"
-                          fill={isSelected ? color : '#FFFFFF'}
-                          stroke={color}
-                          strokeWidth="2.2"
-                        />
-                      )}
-
-                      {/* Crisp readable marker label with halo */}
-                      <text
-                        y="-13"
-                        textAnchor="middle"
-                        fontSize="10.5"
-                        fontWeight={isSelected ? '700' : '600'}
-                        fill="#161A18"
-                        stroke="#F7F7F4"
-                        strokeWidth="3.2"
-                        paintOrder="stroke"
-                      >
-                        {marker.name}
-                      </text>
-                    </g>
-                  );
-                })}
-
-                {/* Compass Rose Indicator */}
-                {!focusNorth && (
-                  <g transform="translate(692, 650)" aria-hidden="true">
-                    <circle
-                      r="20"
-                      fill="#FFFFFF"
-                      fillOpacity="0.92"
-                      stroke="#006233"
-                      strokeOpacity="0.4"
-                      strokeWidth="1.1"
-                    />
-                    <path d="M0 -13 L3.5 -3 L0 -5 L-3.5 -3 Z" fill="#D21034" />
-                    <path d="M0 13 L3.5 3 L0 5 L-3.5 3 Z" fill="#006233" />
-                    <text
-                      y="-15"
-                      textAnchor="middle"
-                      fontSize="8"
-                      fontWeight="700"
-                      fill="#006233"
-                    >
-                      ش
-                    </text>
-                  </g>
-                )}
-              </svg>
-
-              {/* Map Bottom Scale & Symbol Key */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#006233]/20 bg-white px-4 py-2.5 text-[11px] text-[#555C57]">
-                <div className="flex flex-wrap items-center gap-4">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="inline-block h-2.5 w-2.5 border-2 border-[#006233] bg-white" />
-                    <span>عاصمة</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="inline-block h-2.5 w-2.5 rotate-45 border-2 border-[#D21034] bg-white" />
-                    <span>معركة / مقاومة</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#1D4E78] bg-white" />
-                    <span>حاضرة / ميناء</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="inline-block h-0 w-0 border-x-[5px] border-b-[9px] border-x-transparent border-b-[#9A6B2F]" />
-                    <span>معلم أثري</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="inline-block h-0.5 w-4 bg-[#3B82A6]" />
-                    <span>وادي / مجرى مائي</span>
-                  </span>
-                </div>
-                <span className="font-mono tabular-nums">
-                  المقياس النسبي: الجزائر (2.38 مليون كلم²)
+            {/* Map Bottom Scale & Symbol Key */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#006233]/20 bg-white px-4 py-2.5 text-[11px] text-[#555C57]">
+              <div className="flex flex-wrap items-center gap-4">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-block h-2.5 w-2.5 bg-[#006233]" />
+                  <span>عاصمة</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-block h-2.5 w-2.5 rotate-45 bg-[#D21034]" />
+                  <span>معركة / مقاومة</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#1D4E78]" />
+                  <span>حاضرة / ميناء</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-block h-2.5 w-2.5 bg-[#9A6B2F]" />
+                  <span>معلم أثري</span>
                 </span>
               </div>
+              <span className="font-mono tabular-nums">
+                مساحة الجزائر: 2.38 مليون كلم² · اسحب أو كبّر الخريطة بحرية
+              </span>
             </div>
 
             {/* Cartographic Note Below Map */}
@@ -900,14 +773,27 @@ export function HistoricalAtlas({
                 </span>
               </div>
 
-              <h3 className="mt-4 font-display text-2xl font-bold text-[#006233]">
-                {activeMarker.name}
-              </h3>
-              {activeMarker.historicalName && (
-                <p className="mt-0.5 text-xs font-medium text-[#D21034]">
-                  التسمية التاريخية: {activeMarker.historicalName}
-                </p>
-              )}
+              <div className="mt-4 flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-2xl font-bold text-[#006233]">
+                    {activeMarker.name}
+                  </h3>
+                  {activeMarker.historicalName && (
+                    <p className="mt-0.5 text-xs font-medium text-[#D21034]">
+                      التسمية التاريخية: {activeMarker.historicalName}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleFocusActiveMarker}
+                  title="تمركز الخريطة على هذا الموقع"
+                  className="inline-flex items-center gap-1 border border-[#006233]/35 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#006233] transition-colors hover:bg-[#006233] hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Crosshair className="h-3.5 w-3.5" />
+                  <span>تحديد الموقع</span>
+                </button>
+              </div>
 
               <p className="mt-3 text-sm font-medium leading-relaxed text-[#161A18]">
                 {activeMarker.summary}
@@ -934,7 +820,7 @@ export function HistoricalAtlas({
                       <button
                         key={m.id}
                         type="button"
-                        onClick={() => onSelectMarker(m.id)}
+                        onClick={() => handleSelectMarkerChip(m.id)}
                         className={`border px-2.5 py-1 text-xs transition-colors whitespace-nowrap cursor-pointer ${
                           isCurrent
                             ? 'border-[#006233] bg-[#006233] text-white'
